@@ -197,12 +197,12 @@ export class VoiceStateManager {
 // Matches "Hey Sakhi", "Hi Sakhi", "Ok Sakhi", "Hello Sakhi", phonetic Web Speech variants,
 // Kannada wake phrases, or standalone/leading "Sakhi" without triggering on unrelated sentences.
 const WAKE_PHRASE_ANYWHERE_REGEX =
-  /(?:^|[\s,.!?])(?:(?:hey|hai|hi|ok|okay|hello|ay|a)\s*[,.]?\s*)(?:sakhi|saki|saakhi|saaki|sakshi|sachi|sukhi|sake|sharkey|sookie|suki|saathi|sathi|sakh|sakhee|ಸಖಿ|ಸಖೀ)(?=$|[\s,.!?])/i;
+  /(?:^|[\s,.!?])(?:(?:hey|hai|hi|ok|okay|hello|ay|a)\s*[,.]?\s*)(?:sakhi|saki|saakhi|saaki|sakshi|sachi|sukhi|sake|sharkey|sookie|suki|saathi|sathi|sakh|sakhee)(?=$|[\s,.!?])/i;
+
+const KANNADA_WAKE_PHRASE_REGEX = /(?:^|[\s,.!?])ಹೇ\s*ಸಖಿ(?=$|[\s,.!?])/;
 
 const LEADING_SAKHI_REGEX =
   /^\s*(?:sakhi|saki|saakhi|saaki|sakshi|ಸಖಿ|ಸಖೀ)(?=$|[\s,.!?])/i;
-
-const KANNADA_WAKE_REGEX = /(?:ಹೇ\s*ಸಖಿ|ಸಖಿ|ಸಖೀ)/;
 
 export interface WakeMatchResult {
   matched: boolean;
@@ -233,21 +233,21 @@ export function matchWakeText(text: string): {
     return { matched: true, matchedPhrase, trailingQuery };
   }
 
-  const m2 = clean.match(LEADING_SAKHI_REGEX);
-  if (m2 && typeof m2.index === 'number') {
-    const matchedPhrase = m2[0].trim();
+  const kannadaMatch = clean.match(KANNADA_WAKE_PHRASE_REGEX);
+  if (kannadaMatch && typeof kannadaMatch.index === 'number') {
+    const matchedPhrase = kannadaMatch[0].trim();
     const trailingQuery = clean
-      .slice(m2.index + m2[0].length)
+      .slice(kannadaMatch.index + kannadaMatch[0].length)
       .replace(/^[,.\s!?-]+/, '')
       .trim();
     return { matched: true, matchedPhrase, trailingQuery };
   }
 
-  const m3 = clean.match(KANNADA_WAKE_REGEX);
-  if (m3 && typeof m3.index === 'number') {
-    const matchedPhrase = m3[0].trim();
+  const m2 = clean.match(LEADING_SAKHI_REGEX);
+  if (m2 && typeof m2.index === 'number') {
+    const matchedPhrase = m2[0].trim();
     const trailingQuery = clean
-      .slice(m3.index + m3[0].length)
+      .slice(m2.index + m2[0].length)
       .replace(/^[,.\s!?-]+/, '')
       .trim();
     return { matched: true, matchedPhrase, trailingQuery };
@@ -263,14 +263,14 @@ export function matchWakeText(text: string): {
  */
 export function matchWakeWordInResults(
   results: ArrayLike<{ isFinal?: boolean; length: number; [altIdx: number]: { transcript?: string } }>,
-  startIndex = 0
+  _startIndex = 0
 ): WakeMatchResult {
   const len = results?.length || 0;
   if (len === 0) {
     return { matched: false, matchedPhrase: '', trailingQuery: '', isFinal: false, heardSnippet: '' };
   }
 
-  const windowStart = Math.max(startIndex, Math.max(0, len - 3));
+  const windowStart = Math.max(0, len - 3);
   const combinedParts: string[] = [];
   for (let i = windowStart; i < len; i++) {
     const t = results[i]?.[0]?.transcript?.trim();

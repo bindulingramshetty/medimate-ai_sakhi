@@ -25,6 +25,7 @@ import type {
   AgentTaskState,
   AppointmentOptionCard,
   DiscoveredClinic,
+  DiscoveryConversationContext,
   DiscoverySearchResult,
   PatientRequirementState,
   TravelMode,
@@ -124,6 +125,7 @@ interface SessionMemory {
   lastReferencedAppointment?: { id: string; doctorName?: string; date: string; timeSlot: string; status: string };
   lastReferencedReminder?: { id: string; title: string; remindAt: string };
   discoveryState?: PatientRequirementState;
+  discoveryResult?: DiscoveryConversationContext;
   taskState?: AgentTaskState;
 }
 
@@ -1045,7 +1047,7 @@ export const SakhiProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     isSpeaking,
     isPaused,
     isVoiceMuted,
-    onWakeWordDetected: (hasInlineQuery) => {
+    onWakeWordDetected: (hasInlineQuery, onAcknowledgementComplete) => {
       activeChatSeqRef.current += 1;
       stopSpeaking();
       setIsOpen(true);
@@ -1054,10 +1056,11 @@ export const SakhiProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setTimeout(() => setWakeDetectedBanner(false), 4000);
 
       if (!hasInlineQuery) {
-        appendSakhiMessage(
-          language === 'kn' ? 'ನಾನು ಕೇಳುತ್ತಿದ್ದೇನೆ. ನಾನು ಹೇಗೆ ಸಹಾಯ ಮಾಡಲಿ?' : "I'm listening. How can I help?",
-          false
-        );
+        const acknowledgement =
+          language === 'kn' ? 'ನಾನು ಕೇಳುತ್ತಿದ್ದೇನೆ.' : "I'm listening.";
+        appendSakhiMessage(acknowledgement, false);
+        const spoke = speakIfAllowed(acknowledgement, onAcknowledgementComplete);
+        if (!spoke) onAcknowledgementComplete?.();
       }
     },
     onQueryCaptured: (capturedQuery, audit) => {
@@ -1288,7 +1291,11 @@ export const SakhiProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setDiscoveryError(null);
     setSelectedBookingClinic(null);
     if (sessionMemoryRef.current.discoveryState) {
-      sessionMemoryRef.current = { ...sessionMemoryRef.current, discoveryState: { stage: 'idle' } };
+      sessionMemoryRef.current = {
+        ...sessionMemoryRef.current,
+        discoveryState: { stage: 'idle' },
+        discoveryResult: undefined,
+      };
     }
   }, []);
 
@@ -1442,6 +1449,39 @@ export const SakhiProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         });
         if (res.success && res.data && !res.data.emergency) {
           setDiscoveryResult(res.data);
+          sessionMemoryRef.current = {
+            ...sessionMemoryRef.current,
+            discoveryResult: {
+              specialty: res.data.specialty,
+              location: res.data.location,
+              clinics: res.data.clinics.map((clinic: DiscoveredClinic) => ({
+                id: clinic.id,
+                name: clinic.name,
+                facilityType: clinic.facilityType,
+                doctorName: clinic.doctorName,
+                specialization: clinic.specialization,
+                matchedSpecialties: clinic.matchedSpecialties,
+                address: clinic.address,
+                phone: clinic.phone,
+                directionsUrl: clinic.directionsUrl,
+                clinicOpenStatus: clinic.clinicOpenStatus,
+                doctorAvailabilityStatus: clinic.doctorAvailabilityStatus,
+                appointmentSlotStatus: clinic.appointmentSlotStatus,
+                availableSlotsCount: clinic.availableSlotsCount,
+                nextAvailableSlot: clinic.nextAvailableSlot,
+                distanceKm: clinic.distanceKm,
+                durationMinutes: clinic.durationMinutes,
+                distanceStatus: clinic.distanceStatus,
+                consultationFee: clinic.consultationFee,
+                feeStatus: clinic.feeStatus,
+              })),
+              recommendations: {
+                bestOverall: res.data.recommendations.bestOverall.clinic?.id || null,
+                mostAffordable: res.data.recommendations.mostAffordable.clinic?.id || null,
+                nearest: res.data.recommendations.nearest.clinic?.id || null,
+              },
+            },
+          };
         }
       } catch (err: any) {
         setDiscoveryError(

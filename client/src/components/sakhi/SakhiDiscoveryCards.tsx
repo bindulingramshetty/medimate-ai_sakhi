@@ -57,7 +57,57 @@ function specialtyLabel(specialty: string, language: SakhiUiLanguage): string {
     Gastroenterologist: 'ಜೀರ್ಣಾಂಗ ತಜ್ಞರು',
     'Mental Health Professional': 'ಮಾನಸಿಕ ಆರೋಗ್ಯ ತಜ್ಞರು',
   };
-  return labels[specialty] || specialty;
+  return labels[specialty] || 'ವೈದ್ಯಕೀಯ ತಜ್ಞರು';
+}
+
+function formatKannadaRecommendationReasons(
+  recommendation: ClinicRecommendation,
+  clinic: DiscoveredClinic,
+  specialty: string
+): string[] {
+  const reasons: string[] = [];
+  if (recommendation.category === 'best_overall') {
+    reasons.push(`${specialtyLabel(specialty, 'kn')} ಹುಡುಕಾಟಕ್ಕೆ ಹೊಂದುವ ಒಟ್ಟಾರೆ ಆಯ್ಕೆ.`);
+    if (clinic.clinicOpenStatus === 'open') reasons.push('ಪ್ರಸ್ತುತ ತೆರೆದಿದೆ.');
+    if (clinic.doctorAvailabilityStatus === 'available') reasons.push('ವೈದ್ಯರ ಲಭ್ಯತೆ ದೃಢಪಟ್ಟಿದೆ.');
+    if (clinic.appointmentSlotStatus === 'slots_available') reasons.push('ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಸಮಯಗಳು ಲಭ್ಯವಿವೆ.');
+  } else if (recommendation.category === 'most_affordable') {
+    reasons.push('ಪರಿಶೀಲಿಸಿದ ಶುಲ್ಕಗಳಲ್ಲಿ ಕಡಿಮೆ ಶುಲ್ಕದ ಆಯ್ಕೆ.');
+  } else {
+    reasons.push('ಪರಿಶೀಲಿಸಿದ ರಸ್ತೆ ದೂರದ ಪ್ರಕಾರ ಹತ್ತಿರದ ಆಯ್ಕೆ.');
+  }
+  if (clinic.distanceStatus === 'verified' && clinic.distanceKm !== null) {
+    reasons.push(
+      `${clinic.distanceKm} ಕಿ.ಮೀ.${clinic.durationMinutes !== null ? `, ಅಂದಾಜು ${clinic.durationMinutes} ನಿಮಿಷ` : ''} ದೂರದಲ್ಲಿದೆ.`
+    );
+  }
+  if (clinic.feeStatus === 'verified' && clinic.consultationFee !== null) {
+    reasons.push(`ಪರಿಶೀಲಿತ ಸಮಾಲೋಚನಾ ಶುಲ್ಕ ₹${clinic.consultationFee}.`);
+  }
+  return reasons;
+}
+
+function localizedDiscoveryWarning(warning: string, language: SakhiUiLanguage): string {
+  if (language !== 'kn') return warning;
+  if (/fees are unavailable|fee could not be verified/i.test(warning)) {
+    return 'ಈ ಕ್ಲಿನಿಕ್‌ಗಳ ಶುಲ್ಕವನ್ನು ಆನ್‌ಲೈನ್‌ನಲ್ಲಿ ಪರಿಶೀಲಿಸಲಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಕ್ಲಿನಿಕ್‌ಗೆ ಕರೆ ಮಾಡಿ.';
+  }
+  if (/road routing was unavailable/i.test(warning)) {
+    return 'ಕೆಲವು ಕ್ಲಿನಿಕ್‌ಗಳಿಗೆ ರಸ್ತೆ ಪ್ರಯಾಣದ ದೂರ ಲಭ್ಯವಿಲ್ಲ. ಹೊರಡುವ ಮೊದಲು ದಾರಿಯನ್ನು ಪರಿಶೀಲಿಸಿ.';
+  }
+  if (/external clinic directory could not be reached/i.test(warning)) {
+    return 'ಬಾಹ್ಯ ಕ್ಲಿನಿಕ್ ಪಟ್ಟಿಯನ್ನು ಈಗ ಸಂಪರ್ಕಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಲಭ್ಯವಿರುವ ಫಲಿತಾಂಶಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.';
+  }
+  if (/no suitable .* clinics were found/i.test(warning)) {
+    return 'ಈ ಪ್ರದೇಶದಲ್ಲಿ ಹೊಂದುವ ಕ್ಲಿನಿಕ್‌ಗಳು ಕಂಡುಬಂದಿಲ್ಲ. ಹತ್ತಿರದ ಮತ್ತೊಂದು ಪ್ರದೇಶವನ್ನು ಪ್ರಯತ್ನಿಸಿ.';
+  }
+  if (/no dedicated .* clinics were found/i.test(warning)) {
+    return 'ನಿರ್ದಿಷ್ಟ ತಜ್ಞರ ಕ್ಲಿನಿಕ್‌ಗಳು ಸಿಗದ ಕಾರಣ ಹತ್ತಿರದ ಆಸ್ಪತ್ರೆ/ಕ್ಲಿನಿಕ್‌ಗಳನ್ನು ತೋರಿಸಲಾಗಿದೆ.';
+  }
+  if (/no .* clinics were found within .* extended search distance/i.test(warning)) {
+    return 'ಹತ್ತಿರದಲ್ಲಿ ಕ್ಲಿನಿಕ್ ಸಿಗದ ಕಾರಣ ಹುಡುಕಾಟದ ವ್ಯಾಪ್ತಿಯನ್ನು ವಿಸ್ತರಿಸಲಾಗಿದೆ.';
+  }
+  return 'ಹುಡುಕಾಟದ ಕೆಲವು ವಿವರಗಳನ್ನು ಪರಿಶೀಲಿಸಲಾಗಲಿಲ್ಲ. ಅಗತ್ಯವಿದ್ದರೆ ಕ್ಲಿನಿಕ್‌ನೊಂದಿಗೆ ನೇರವಾಗಿ ದೃಢಪಡಿಸಿ.';
 }
 
 // ============================================
@@ -478,8 +528,10 @@ export const ClinicResultCard: React.FC<ClinicCardProps> = ({
                 : clinic.feeDisplay}
           </span>
           <span className="text-[10px] text-midnight-500 block leading-tight mt-0.5">
-            {language === 'kn' && clinic.feeStatus !== 'verified'
-              ? 'ಶುಲ್ಕವನ್ನು ಕ್ಲಿನಿಕ್‌ನಲ್ಲಿ ಪರಿಶೀಲಿಸಿ.'
+            {language === 'kn'
+              ? clinic.feeStatus === 'verified'
+                ? 'ಪರೀಕ್ಷೆ, ಪ್ರಕ್ರಿಯೆ ಅಥವಾ ನೋಂದಣಿ ಶುಲ್ಕಗಳು ಪ್ರತ್ಯೇಕವಾಗಿರಬಹುದು.'
+                : 'ಶುಲ್ಕ ಹಾಗೂ ಹೆಚ್ಚುವರಿ ವೆಚ್ಚಗಳನ್ನು ನೇರವಾಗಿ ಕ್ಲಿನಿಕ್‌ನಲ್ಲಿ ಪರಿಶೀಲಿಸಿ.'
               : clinic.additionalChargesNote}
           </span>
         </div>
@@ -489,12 +541,16 @@ export const ClinicResultCard: React.FC<ClinicCardProps> = ({
           </span>
           <span className="font-bold text-midnight-950 text-[12px] block">
             {clinic.distanceStatus === 'verified' && clinic.distanceKm !== null
-              ? `${clinic.distanceKm} km${
-                  clinic.durationMinutes !== null ? ` • ~${clinic.durationMinutes} min` : ''
-                }`
+              ? language === 'kn'
+                ? `${clinic.distanceKm} ಕಿ.ಮೀ.${
+                    clinic.durationMinutes !== null ? ` • ಅಂದಾಜು ${clinic.durationMinutes} ನಿಮಿಷ` : ''
+                  }`
+                : `${clinic.distanceKm} km${
+                    clinic.durationMinutes !== null ? ` • ~${clinic.durationMinutes} min` : ''
+                  }`
               : localized(language, 'Road distance unavailable', 'ರಸ್ತೆ ದೂರ ಲಭ್ಯವಿಲ್ಲ')}
           </span>
-          {clinic.operatingHoursText && (
+          {clinic.operatingHoursText && language !== 'kn' && (
             <span className="text-[10px] text-midnight-600 flex items-center gap-1 mt-0.5">
               <Clock className="w-2.5 h-2.5 shrink-0" />
               <span className="truncate">{clinic.operatingHoursText}</span>
@@ -664,13 +720,7 @@ export const ClinicComparisonView: React.FC<ClinicComparisonViewProps> = ({
             <div key={i} className="flex items-start gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
               <span>
-                {language === 'kn' && /fees are unavailable|fee could not be verified/i.test(w)
-                  ? 'ಈ ಕ್ಲಿನಿಕ್‌ಗಳ ಶುಲ್ಕವನ್ನು ಆನ್‌ಲೈನ್‌ನಲ್ಲಿ ಪರಿಶೀಲಿಸಲಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಕ್ಲಿನಿಕ್‌ಗೆ ಕರೆ ಮಾಡಿ.'
-                  : language === 'kn' && /road routing was unavailable/i.test(w)
-                    ? 'ಕೆಲವು ಕ್ಲಿನಿಕ್‌ಗಳಿಗೆ ರಸ್ತೆ ಪ್ರಯಾಣದ ದೂರ ಲಭ್ಯವಿಲ್ಲ. ಹೊರಡುವ ಮೊದಲು ದಾರಿಯನ್ನು ಪರಿಶೀಲಿಸಿ.'
-                    : language === 'kn' && /no suitable .* clinics were found/i.test(w)
-                      ? 'ಈ ಪ್ರದೇಶದಲ್ಲಿ ಹೊಂದುವ ಕ್ಲಿನಿಕ್‌ಗಳು ಕಂಡುಬಂದಿಲ್ಲ. ಹತ್ತಿರದ ಮತ್ತೊಂದು ಪ್ರದೇಶವನ್ನು ಪ್ರಯತ್ನಿಸಿ.'
-                      : w}
+                {localizedDiscoveryWarning(w, language)}
               </span>
             </div>
           ))}
@@ -695,7 +745,11 @@ export const ClinicComparisonView: React.FC<ClinicComparisonViewProps> = ({
                     : rec.title
                 }
                 highlightBadgeCls={badgeCls}
-                reasons={language === 'kn' ? undefined : rec.reasons}
+                reasons={
+                  language === 'kn'
+                    ? formatKannadaRecommendationReasons(rec, rec.clinic, result.specialty)
+                    : rec.reasons
+                }
                 language={language}
                 onBook={onSelectBooking}
               />

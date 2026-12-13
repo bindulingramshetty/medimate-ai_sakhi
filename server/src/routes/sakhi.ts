@@ -201,18 +201,16 @@ router.post('/chat', authenticateOptional, async (req: Request, res: Response): 
         fallbackLanguage = existingRow.language;
       }
     }
-    const previousSakhiMessage = Array.isArray(context?.history)
-      ? [...context.history].reverse().find((item: any) => item?.sender === 'sakhi' && typeof item.text === 'string')
-      : undefined;
-    if (previousSakhiMessage) {
-      fallbackLanguage = resolveSakhiLanguage(previousSakhiMessage.text, fallbackLanguage);
-    }
     const chatLanguage = resolveSakhiLanguage(message, fallbackLanguage);
     reqLang = chatLanguage;
 
     const persistedSession = req.user?.userId
       ? loadOrCreateSakhiSession(req.user.userId, context?.sessionId, chatLanguage, true)
       : null;
+    const activeDiscoveryResult =
+      persistedSession?.sessionMemory?.discoveryResult ||
+      context?.discoveryResult ||
+      context?.sessionMemory?.discoveryResult;
 
     let agentResult = await handleSakhiAgent(message, {
       userId: req.user?.userId,
@@ -232,6 +230,7 @@ router.post('/chat', authenticateOptional, async (req: Request, res: Response): 
         context?.discoveryState ||
         context?.sessionMemory?.discoveryState ||
         persistedSession?.sessionMemory?.discoveryState,
+      discoveryResult: activeDiscoveryResult,
       taskState:
         context?.taskState ||
         context?.sessionMemory?.taskState ||
@@ -299,8 +298,9 @@ router.post('/chat', authenticateOptional, async (req: Request, res: Response): 
 
     if (req.user?.userId && activePersistedSession) {
       const updatedSessionMemory = {
-        ...(activePersistedSession.sessionMemory || {}),
         ...(context?.sessionMemory || {}),
+        ...(activePersistedSession.sessionMemory || {}),
+        ...(activeDiscoveryResult ? { discoveryResult: activeDiscoveryResult } : {}),
         ...(agentResult.memoryPatch || {}),
       };
       persistSakhiTurn({

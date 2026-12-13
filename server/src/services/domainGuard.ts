@@ -39,11 +39,12 @@ export function getClarificationResponse(language: 'en' | 'kn' = 'en'): string {
 const ROMAN_KANNADA_LANGUAGE_MARKERS = new Set([
   'aadre', 'agalla', 'agide', 'agta', 'agtide', 'agthide', 'agtilla', 'agthilla',
   'agtha', 'bandide', 'barutte', 'baruthe', 'beku', 'beda', 'en', 'hege', 'howdu',
-  'houdu', 'hotte', 'ide', 'idhe', 'illa', 'inda', 'ivattu', 'jwara', 'jvar', 'jvara',
+  'houdu', 'hotte', 'hatra', 'hatthira', 'ide', 'idhe', 'illa', 'inda', 'iro', 'ivattu',
+  'jwara', 'jvar', 'jvara',
   'kooda', 'madbeku', 'madli', 'mele', 'nanage', 'nange', 'nanna', 'nanu', 'naanu',
   'neeru', 'nimge', 'ninne', 'nov', 'novu', 'novthide', 'novtide', 'oota', 'sari', 'susta', 'sustha', 'susthu', 'sustu',
   'swalpa', 'tale', 'thale', 'thumba', 'tumba', 'vaanti', 'vanti', 'yake', 'yaavaga',
-  'yavaga', 'yenu',
+  'yavaga', 'yavudu', 'yavdu', 'yenu', 'kammi', 'torisu', 'aaspatre', 'aspatre',
 ]);
 
 const ENGLISH_LANGUAGE_MARKERS = new Set([
@@ -51,7 +52,8 @@ const ENGLISH_LANGUAGE_MARKERS = new Set([
   'dont', 'feel', 'feeling', 'for', 'from', 'had', 'has', 'have', 'how', 'i', 'is',
   'it', 'me', 'my', 'not', 'please', 'since', 'should', 'the', 'today', 'tomorrow',
   'was', 'were', 'what', 'when', 'where', 'which', 'who', 'with', 'would', 'yesterday',
-  'you', 'your',
+  'you', 'your', 'show', 'nearest', 'closest', 'nearby', 'hospital', 'hospitals',
+  'clinic', 'clinics', 'direction', 'directions', 'consultation', 'fee', 'fees', 'best',
 ]);
 
 export function resolveSakhiLanguage(
@@ -64,8 +66,8 @@ export function resolveSakhiLanguage(
   const kannadaScore = words.filter(word => ROMAN_KANNADA_LANGUAGE_MARKERS.has(word)).length;
   const englishScore = words.filter(word => ENGLISH_LANGUAGE_MARKERS.has(word.replace(/'/g, ''))).length;
 
-  if (kannadaScore > englishScore && kannadaScore > 0) return 'kn';
-  if (englishScore > kannadaScore && englishScore > 0) return 'en';
+  if (kannadaScore > 0 && kannadaScore >= englishScore) return 'kn';
+  if (englishScore > kannadaScore && englishScore >= 2) return 'en';
   return fallback;
 }
 

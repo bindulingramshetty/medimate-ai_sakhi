@@ -145,6 +145,8 @@ describe('Sakhi Critical Recovery & Voice Pipeline Regression Suite (Phase 8)', 
     expect(matchWakeText('Hey Sakhi').matched).toBe(true);
     expect(matchWakeText('ok sakhi').matched).toBe(true);
     expect(matchWakeText('ಹೇ ಸಖಿ').matched).toBe(true);
+    expect(matchWakeText('I was talking to Sakhi earlier').matched).toBe(false);
+    expect(matchWakeText('ಸಖಿ, ನನಗೆ ತಲೆ ನೋವು ಇದೆ').matched).toBe(true);
 
     // Split across two Web Speech results: ["Hey"] followed by ["Sakhi"]
     const splitResults = [
@@ -154,6 +156,7 @@ describe('Sakhi Critical Recovery & Voice Pipeline Regression Suite (Phase 8)', 
     const splitMatch = matchWakeWordInResults(splitResults);
     expect(splitMatch.matched).toBe(true);
     expect(splitMatch.matchedPhrase.toLowerCase()).toContain('sakhi');
+    expect(matchWakeWordInResults(splitResults, 1).matched).toBe(true);
 
     // Matched inside Web Speech alternative [1] when primary [0] slightly misheard
     const altResults = [

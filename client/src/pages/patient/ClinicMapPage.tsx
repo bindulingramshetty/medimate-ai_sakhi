@@ -54,7 +54,24 @@ function mapSpecialtyLabel(specialty: string, language: 'en' | 'kn'): string {
     Dentist: 'ದಂತ ವೈದ್ಯರು',
     Gastroenterologist: 'ಜೀರ್ಣಾಂಗ ತಜ್ಞರು',
   };
-  return labels[specialty] || specialty;
+  return labels[specialty] || 'ವೈದ್ಯಕೀಯ ತಜ್ಞರು';
+}
+
+function mapClinicDistance(clinic: DiscoveredClinic, language: 'en' | 'kn'): string {
+  if (clinic.distanceStatus !== 'verified' || clinic.distanceKm === null) {
+    return language === 'kn' ? 'ರಸ್ತೆ ದೂರ ಲಭ್ಯವಿಲ್ಲ' : 'Distance unavailable';
+  }
+  if (language === 'kn') {
+    return `${clinic.distanceKm} ಕಿ.ಮೀ.${clinic.durationMinutes !== null ? ` (~${clinic.durationMinutes} ನಿಮಿಷ)` : ''}`;
+  }
+  return `${clinic.distanceKm} km${clinic.durationMinutes !== null ? ` (~${clinic.durationMinutes} min)` : ''}`;
+}
+
+function mapClinicFee(clinic: DiscoveredClinic, language: 'en' | 'kn'): string {
+  if (clinic.feeStatus === 'verified' && clinic.consultationFee !== null) {
+    return `₹${clinic.consultationFee}`;
+  }
+  return language === 'kn' ? 'ಶುಲ್ಕದ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ' : clinic.feeDisplay;
 }
 
 let googleMapsScriptPromise: Promise<any> | null = null;
@@ -719,20 +736,20 @@ export const ClinicMapPage: React.FC = () => {
           const ratingHtml =
             typeof clinic.rating === 'number'
               ? `<div style="font-size:11px;font-weight:700;color:#B45309;margin-bottom:2px;">★ ${clinic.rating.toFixed(1)}${
-                  typeof clinic.userRatingCount === 'number' ? ` (${clinic.userRatingCount} reviews)` : ''
+                  typeof clinic.userRatingCount === 'number'
+                    ? ` (${clinic.userRatingCount} ${uiLanguage === 'kn' ? 'ಮೌಲ್ಯಮಾಪನಗಳು' : 'reviews'})`
+                    : ''
                 }</div>`
               : '';
-          const distText =
-            clinic.distanceKm !== null
-              ? `${clinic.distanceKm} km${clinic.durationMinutes ? ` (~${clinic.durationMinutes} min)` : ''}`
-              : 'Distance unavailable';
+          const distText = mapClinicDistance(clinic, uiLanguage);
+          const feeText = mapClinicFee(clinic, uiLanguage);
           gInfoWindowRef.current?.setContent(
             `<div style="min-width:200px;max-width:260px;font-family:system-ui,sans-serif;">
                <div style="font-weight:800;font-size:13px;color:#0F172A;margin-bottom:2px;">${safeName}</div>
                ${ratingHtml}
-               <div style="font-size:11px;font-weight:600;color:#0D9488;margin-bottom:3px;">${clinic.specialization}</div>
+               <div style="font-size:11px;font-weight:600;color:#0D9488;margin-bottom:3px;">${mapSpecialtyLabel(clinic.specialization, uiLanguage)}</div>
                <div style="font-size:11px;color:#475569;margin-bottom:4px;">${safeAddr}</div>
-               <div style="font-size:11px;font-weight:700;color:#1E293B;">${distText} • ${clinic.feeDisplay}</div>
+               <div style="font-size:11px;font-weight:700;color:#1E293B;">${distText} • ${uiLanguage === 'kn' ? 'ಸಮಾಲೋಚನಾ ಶುಲ್ಕ' : 'Consultation fee'}: ${feeText}</div>
              </div>`
           );
           gInfoWindowRef.current?.open(gMapRef.current, marker);
@@ -842,18 +859,16 @@ export const ClinicMapPage: React.FC = () => {
               typeof clinic.userRatingCount === 'number' ? ` (${clinic.userRatingCount})` : ''
             }</div>`
           : '';
-      const distText =
-        clinic.distanceKm !== null
-          ? `${clinic.distanceKm} km${clinic.durationMinutes ? ` (~${clinic.durationMinutes} min)` : ''}`
-          : 'Distance unavailable';
+      const distText = mapClinicDistance(clinic, uiLanguage);
+      const feeText = mapClinicFee(clinic, uiLanguage);
 
       marker.bindPopup(
         `<div style="min-width:190px;font-family:system-ui,sans-serif;">
            <div style="font-weight:800;font-size:13px;color:#0F172A;margin-bottom:2px;">${safeName}</div>
            ${ratingHtml}
-           <div style="font-size:11px;font-weight:600;color:#0D9488;margin-bottom:4px;">${clinic.specialization}</div>
+           <div style="font-size:11px;font-weight:600;color:#0D9488;margin-bottom:4px;">${mapSpecialtyLabel(clinic.specialization, uiLanguage)}</div>
            <div style="font-size:11px;color:#475569;margin-bottom:4px;">${safeAddr}</div>
-           <div style="font-size:11px;font-weight:700;color:#1E293B;">${distText} • ${clinic.feeDisplay}</div>
+           <div style="font-size:11px;font-weight:700;color:#1E293B;">${distText} • ${uiLanguage === 'kn' ? 'ಸಮಾಲೋಚನಾ ಶುಲ್ಕ' : 'Consultation fee'}: ${feeText}</div>
          </div>`
       );
 
@@ -1249,13 +1264,13 @@ export const ClinicMapPage: React.FC = () => {
                     </p>
 
                     <div className="flex flex-wrap items-center gap-2 text-[11px] text-midnight-700 font-semibold">
-                      {clinic.distanceKm !== null && (
+                      {clinic.distanceStatus === 'verified' && clinic.distanceKm !== null && (
                         <span className="px-2 py-0.5 rounded-lg bg-surface-50 border border-midnight-100">
-                          {clinic.distanceKm} km {clinic.durationMinutes ? `(~${clinic.durationMinutes} min)` : ''}
+                          {mapClinicDistance(clinic, uiLanguage)}
                         </span>
                       )}
                       <span className="px-2 py-0.5 rounded-lg bg-surface-50 border border-midnight-100">
-                        {uiLanguage === 'kn' && clinic.feeStatus !== 'verified' ? 'ಶುಲ್ಕದ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ' : clinic.feeDisplay}
+                        {mapClinicFee(clinic, uiLanguage)}
                       </span>
                       {clinic.nextAvailableSlot && (
                         <span className="px-2 py-0.5 rounded-lg bg-ocean-50 text-ocean-800 border border-ocean-200 inline-flex items-center gap-1">
@@ -1391,11 +1406,11 @@ export const ClinicMapPage: React.FC = () => {
                   {focusedClinic.address}
                 </p>
                 <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-midnight-700">
-                  {focusedClinic.distanceKm !== null && (
-                    <span>{focusedClinic.distanceKm} {uiLanguage === 'kn' ? 'ಕಿ.ಮೀ.' : 'km'} (~{focusedClinic.durationMinutes} {uiLanguage === 'kn' ? 'ನಿಮಿಷ' : 'min'})</span>
+                  {focusedClinic.distanceStatus === 'verified' && focusedClinic.distanceKm !== null && (
+                    <span>{mapClinicDistance(focusedClinic, uiLanguage)}</span>
                   )}
                   <span>•</span>
-                  <span>{uiLanguage === 'kn' && focusedClinic.feeStatus !== 'verified' ? 'ಶುಲ್ಕದ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ' : focusedClinic.feeDisplay}</span>
+                  <span>{mapClinicFee(focusedClinic, uiLanguage)}</span>
                   {focusedClinic.phone && (
                     <>
                       <span>•</span>

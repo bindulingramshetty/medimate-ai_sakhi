@@ -8,9 +8,10 @@ process.env.DATABASE_PATH = ':memory:';
 import { app, seedInitialData } from './index.js';
 import { initializeDatabase, closeDatabase } from './db/index.js';
 import { classifyMessageDomain, normalizeKannadaMedicalInput, resolveSakhiLanguage } from './services/domainGuard.js';
-import { generateReportSummary } from './services/ai.js';
+import { formatDiscoveryFollowUp, generateReportSummary } from './services/ai.js';
 import { transcribeAudioWithGemini } from './services/speech.js';
 import { resetModelManagerForTesting, setCatalogFetcherForTesting } from './services/geminiModelManager.js';
+import type { DiscoveryConversationContext } from '../../shared/types.js';
 
 interface TestResponse {
   status: number;
@@ -244,6 +245,121 @@ describe('Sakhi Kannada Language Consistency & Conversation Understanding', () =
 
     expect(normalizeKannadaMedicalInput('Nange thale novthide')).toContain('headache');
     expect(normalizeKannadaMedicalInput('Nange sustha agtilla')).toContain('fatigue');
+  });
+
+  it('detects transliterated hospital follow-ups and preserves the result language', () => {
+    expect(
+      resolveSakhiLanguage('Nange thale novu ide. Nanna hatra iro hospitals torisu.', 'en')
+    ).toBe('kn');
+    expect(resolveSakhiLanguage('Yavudu best?', 'en')).toBe('kn');
+    expect(resolveSakhiLanguage('Kammi consultation fee iro hospital yavudu?', 'en')).toBe('kn');
+    expect(resolveSakhiLanguage('Show me the nearest hospitals.', 'kn')).toBe('en');
+    expect(resolveSakhiLanguage('fee?', 'kn')).toBe('kn');
+
+    const discovery: DiscoveryConversationContext = {
+      specialty: 'General Physician',
+      location: {
+        label: 'Indiranagar, Bengaluru',
+        lat: 12.9784,
+        lng: 77.6408,
+        source: 'manual',
+        consentGranted: true,
+      },
+      clinics: [
+        {
+          id: 'clinic-nearest',
+          name: 'Indiranagar City Hospital',
+          facilityType: 'hospital',
+          doctorName: null,
+          specialization: 'General Physician',
+          matchedSpecialties: ['General Physician'],
+          address: '100 Feet Road, Bengaluru',
+          phone: null,
+          directionsUrl: 'https://maps.example/nearest',
+          clinicOpenStatus: 'open',
+          doctorAvailabilityStatus: 'available',
+          appointmentSlotStatus: 'slots_available',
+          availableSlotsCount: 2,
+          nextAvailableSlot: null,
+          distanceKm: 1.2,
+          durationMinutes: 6,
+          distanceStatus: 'verified',
+          consultationFee: 450,
+          feeStatus: 'verified',
+        },
+        {
+          id: 'clinic-cheapest',
+          name: 'Bengaluru Community Clinic',
+          facilityType: 'clinic',
+          doctorName: null,
+          specialization: 'General Physician',
+          matchedSpecialties: ['General Physician'],
+          address: 'MG Road, Bengaluru',
+          phone: null,
+          directionsUrl: 'https://maps.example/affordable',
+          clinicOpenStatus: 'unverified',
+          doctorAvailabilityStatus: 'unverified',
+          appointmentSlotStatus: 'booking_unsupported',
+          availableSlotsCount: null,
+          nextAvailableSlot: null,
+          distanceKm: 3.4,
+          durationMinutes: 13,
+          distanceStatus: 'verified',
+          consultationFee: 250,
+          feeStatus: 'verified',
+        },
+      ],
+      recommendations: {
+        bestOverall: 'clinic-nearest',
+        mostAffordable: 'clinic-cheapest',
+        nearest: 'clinic-nearest',
+      },
+    };
+
+    const best = formatDiscoveryFollowUp('Yavudu best?', discovery, 'kn')!;
+    expect(best).toContain('Indiranagar City Hospital');
+    expect(best).toContain('1.2 ಕಿ.ಮೀ.');
+    expect(best).toContain('₹450');
+    expect(best).not.toMatch(/best| km away|verified consultation fee|currently open/i);
+
+    const affordable = formatDiscoveryFollowUp(
+      'Kammi consultation fee iro hospital yavudu?',
+      discovery,
+      'kn'
+    )!;
+    expect(affordable).toContain('Bengaluru Community Clinic');
+    expect(affordable).toContain('₹250');
+    expect(affordable).toContain('Indiranagar City Hospital');
+    expect(affordable).toContain('₹450');
+
+    const directions = formatDiscoveryFollowUp('Nange directions kodi', discovery, 'kn')!;
+    expect(directions).toContain('https://maps.example/nearest');
+
+    const english = formatDiscoveryFollowUp('Show me the nearest hospitals.', discovery, 'en')!;
+    expect(english).toMatch(/nearest option by verified road distance/i);
+    expect(english).toContain('1.2 km away');
+  });
+
+  it('does not infer session language from a generated prior Sakhi response', async () => {
+    const resetRes = await invokeApp('POST', '/api/sakhi/session/reset', {
+      headers: { Authorization: `Bearer ${patientToken}` },
+      body: { language: 'en' },
+    });
+    const response = await invokeApp('POST', '/api/sakhi/chat', {
+      headers: { Authorization: `Bearer ${patientToken}` },
+      body: {
+        message: 'Okay',
+        language: 'en',
+        context: {
+          sessionId: resetRes.body.data.id,
+          history: [{ sender: 'sakhi', text: 'ಹೌದು, ನಾನು ಸಹಾಯ ಮಾಡುತ್ತೇನೆ.' }],
+        },
+      },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.language).toBe('en');
+    expect(hasKannadaScript(response.body.data.reply)).toBe(false);
   });
 
   it('3. Handles Kannada-English mixed (Kanglish) medical conversation consistently in Kannada', async () => {

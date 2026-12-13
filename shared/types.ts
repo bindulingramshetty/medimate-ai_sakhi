@@ -425,6 +425,39 @@ export interface DiscoverySearchResult {
   searchedAt: string;
 }
 
+export interface DiscoveryConversationClinic {
+  id: string;
+  name: string;
+  facilityType: DiscoveredClinic['facilityType'];
+  doctorName: string | null;
+  specialization: string;
+  matchedSpecialties: string[];
+  address: string;
+  phone: string | null;
+  directionsUrl: string;
+  clinicOpenStatus: ClinicOpenStatus;
+  doctorAvailabilityStatus: DoctorAvailabilityStatus;
+  appointmentSlotStatus: AppointmentSlotStatus;
+  availableSlotsCount: number | null;
+  nextAvailableSlot: string | null;
+  distanceKm: number | null;
+  durationMinutes: number | null;
+  distanceStatus: DiscoveredClinic['distanceStatus'];
+  consultationFee: number | null;
+  feeStatus: FeeStatus;
+}
+
+export interface DiscoveryConversationContext {
+  specialty: string;
+  location: DiscoveryLocation;
+  clinics: DiscoveryConversationClinic[];
+  recommendations: {
+    bestOverall: string | null;
+    mostAffordable: string | null;
+    nearest: string | null;
+  };
+}
+
 export interface PatientRequirementState {
   stage: 'idle' | 'analyzing_symptoms' | 'awaiting_location' | 'showing_results' | 'emergency';
   symptoms?: string;

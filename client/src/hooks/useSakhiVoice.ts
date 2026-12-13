@@ -87,7 +87,7 @@ interface UseSakhiVoiceOptions {
   isSpeaking?: boolean;
   isPaused?: boolean;
   isVoiceMuted?: boolean;
-  onWakeWordDetected?: (hasInlineQuery: boolean) => void;
+  onWakeWordDetected?: (hasInlineQuery: boolean, onAcknowledgementComplete?: () => void) => void;
   onQueryCaptured?: (query: string, audit?: TranscriptAuditInfo) => void;
   onTranscriptUnclear?: (clarificationPrompt: string) => void;
   onVoiceCommand?: (command: VoiceControlCommand) => void;
@@ -150,11 +150,12 @@ export function useSakhiVoice({
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animFrameRef = useRef<number | null>(null);
+  const lastAudioLevelUpdateRef = useRef(0);
 
   // Isolated timers & session state refs
   const silenceTimerRef = useRef<any>(null);
   const wakeRestartTimerRef = useRef<any>(null);
-  const queryHandoffTimerRef = useRef<any>(null);
+  const wakeAcknowledgementTimerRef = useRef<any>(null);
   const ttsTailTimerRef = useRef<any>(null);
   const speakFallbackTimerRef = useRef<any>(null);
   const awaitingResponseTimerRef = useRef<any>(null);
@@ -175,6 +176,7 @@ export function useSakhiVoice({
   const permissionStateRef = useRef<'prompt' | 'granted' | 'denied' | 'unsupported'>('prompt');
   const queryActiveRef = useRef<boolean>(false);
   const needsGestureWakeRef = useRef<boolean>(false);
+  const isWakeAcknowledgementRef = useRef<boolean>(false);
 
   const onWakeDetectedRef = useRef(onWakeWordDetected);
   const onQueryCapturedRef = useRef(onQueryCaptured);
@@ -236,10 +238,11 @@ export function useSakhiVoice({
       clearTimeout(wakeRestartTimerRef.current);
       wakeRestartTimerRef.current = null;
     }
-    if (queryHandoffTimerRef.current) {
-      clearTimeout(queryHandoffTimerRef.current);
-      queryHandoffTimerRef.current = null;
+    if (wakeAcknowledgementTimerRef.current) {
+      clearTimeout(wakeAcknowledgementTimerRef.current);
+      wakeAcknowledgementTimerRef.current = null;
     }
+    isWakeAcknowledgementRef.current = false;
     if (ttsTailTimerRef.current) {
       clearTimeout(ttsTailTimerRef.current);
       ttsTailTimerRef.current = null;
@@ -302,7 +305,7 @@ export function useSakhiVoice({
       osc.start();
       osc.stop(ctx.currentTime + 0.29);
       setTimeout(() => {
-        if (ctx.state !== 'closed') ctx.close().catch(() => {});
+        if (ctx.state !== 'closed') void ctx.close().catch(() => {});
       }, 350);
     } catch {}
   }, []);
@@ -380,10 +383,14 @@ export function useSakhiVoice({
       const dataArray = new Uint8Array(analyser.frequencyBinCount);
       const updateLevel = () => {
         if (!analyserRef.current) return;
-        analyserRef.current.getByteFrequencyData(dataArray);
-        let sum = 0;
-        for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
-        setAudioLevel(Math.min(1, sum / dataArray.length / 64));
+        const now = performance.now();
+        if (now - lastAudioLevelUpdateRef.current >= 100) {
+          lastAudioLevelUpdateRef.current = now;
+          analyserRef.current.getByteFrequencyData(dataArray);
+          let sum = 0;
+          for (let i = 0; i < dataArray.length; i++) sum += dataArray[i];
+          setAudioLevel(Math.min(1, sum / dataArray.length / 64));
+        }
         animFrameRef.current = requestAnimationFrame(updateLevel);
       };
       updateLevel();
@@ -542,6 +549,24 @@ export function useSakhiVoice({
         startWakeWordListeningRef.current(false);
       }
     }, delayMs);
+  }, []);
+
+  const startQueryAfterWakeAcknowledgement = useCallback(() => {
+    let handedOff = false;
+    const continueToQuery = () => {
+      if (handedOff) return;
+      handedOff = true;
+      if (wakeAcknowledgementTimerRef.current) {
+        clearTimeout(wakeAcknowledgementTimerRef.current);
+        wakeAcknowledgementTimerRef.current = null;
+      }
+      isWakeAcknowledgementRef.current = false;
+      startQueryListeningRef.current();
+    };
+
+    isWakeAcknowledgementRef.current = true;
+    wakeAcknowledgementTimerRef.current = setTimeout(continueToQuery, 1800);
+    onWakeDetectedRef.current?.(false, continueToQuery);
   }, []);
 
   // Finalize and verify captured speech before passing to Sakhi chat
@@ -979,7 +1004,7 @@ export function useSakhiVoice({
 
           if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
           const allSegmentsFinal = interimSegments.length === 0 && finalSegments.length > 0;
-          const silenceDelayMs = allSegmentsFinal ? 950 : 1450;
+          const silenceDelayMs = allSegmentsFinal ? 750 : 1200;
           silenceTimerRef.current = setTimeout(() => {
             if (mgr.isSessionCurrent(sessionId) && mgr.sessionMode === 'query' && !isSubmittedRef.current) {
               finalizeAndSubmit();
@@ -1168,9 +1193,8 @@ export function useSakhiVoice({
 
             syncStateUI(true);
             devLog('wake_word_matched', { sessionId, hasInlineQuery });
-            onWakeDetectedRef.current?.(hasInlineQuery);
-
             if (hasInlineQuery) {
+              onWakeDetectedRef.current?.(true);
               setRawTranscriptDiag(inlineQuery);
               setProcessedTranscriptDiag(inlineQuery);
               setAiProcessingStatus('processing');
@@ -1186,16 +1210,10 @@ export function useSakhiVoice({
                 timestamp: new Date().toISOString(),
               });
             } else {
-              // Handoff cleanly to full query listening after chime/UI reveal
               queryActiveRef.current = true;
               mgr.transition('LISTENING', 'wake_handoff_to_query', { force: true, sessionMode: 'query' });
               syncStateUI();
-              queryHandoffTimerRef.current = setTimeout(() => {
-                queryHandoffTimerRef.current = null;
-                if (wakeWordEnabledRef.current || force) {
-                  startQueryListeningRef.current();
-                }
-              }, 160);
+              startQueryAfterWakeAcknowledgement();
             }
           }
         };
@@ -1285,6 +1303,7 @@ export function useSakhiVoice({
       language,
       playChime,
       scheduleWakeWordRecovery,
+      startQueryAfterWakeAcknowledgement,
       stopHardwareStream,
       syncStateUI,
     ]
@@ -1351,9 +1370,8 @@ export function useSakhiVoice({
 
           // Stop active TTS playback immediately inside onWakeDetected without calling cancelListening()
           syncStateUI(true);
-          onWakeDetectedRef.current?.(hasInlineQuery);
-
           if (hasInlineQuery) {
+            onWakeDetectedRef.current?.(true);
             setRawTranscriptDiag(inlineQuery);
             setProcessedTranscriptDiag(inlineQuery);
             setAiProcessingStatus('processing');
@@ -1372,10 +1390,7 @@ export function useSakhiVoice({
             queryActiveRef.current = true;
             mgr.transition('LISTENING', 'barge_in_wake_handoff', { force: true, sessionMode: 'query' });
             syncStateUI();
-            queryHandoffTimerRef.current = setTimeout(() => {
-              queryHandoffTimerRef.current = null;
-              startQueryListeningRef.current();
-            }, 140);
+            startQueryAfterWakeAcknowledgement();
           }
         }
       };
@@ -1398,7 +1413,14 @@ export function useSakhiVoice({
     } catch {
       return false;
     }
-  }, [detachAndAbortRecognition, language, playChime, stopRecognition, syncStateUI]);
+  }, [
+    detachAndAbortRecognition,
+    language,
+    playChime,
+    startQueryAfterWakeAcknowledgement,
+    stopRecognition,
+    syncStateUI,
+  ]);
 
   useEffect(() => {
     startQueryListeningRef.current = startQueryListening;
@@ -1468,7 +1490,10 @@ export function useSakhiVoice({
         wakeRestartTimerRef.current = null;
       }
       setWakeEngineStatus(wakeWordEnabledRef.current ? 'suspended' : 'inactive');
-      if (interactionModeRef.current !== 'text_only') {
+      if (isWakeAcknowledgementRef.current) {
+        mgr.transition('SPEAKING', 'wake_acknowledgement_started', { force: true, sessionMode: 'none' });
+        syncStateUI();
+      } else if (interactionModeRef.current !== 'text_only') {
         startBargeInListening();
       } else {
         mgr.transition('SPEAKING', 'tts_speaking', { force: true, sessionMode: 'none' });
@@ -1570,8 +1595,8 @@ export function useSakhiVoice({
       activateVoiceSession();
       const hasInline = Boolean(spokenQuery && spokenQuery.split(/\s+/).length >= 3);
       syncStateUI(true);
-      onWakeDetectedRef.current?.(hasInline);
       if (hasInline) {
+        onWakeDetectedRef.current?.(true);
         setRawTranscriptDiag(spokenQuery);
         setProcessedTranscriptDiag(spokenQuery);
         setAiProcessingStatus('processing');
@@ -1579,12 +1604,15 @@ export function useSakhiVoice({
         syncStateUI();
         onQueryCapturedRef.current?.(spokenQuery);
       } else {
-        setTimeout(() => startQueryListeningRef.current(), 250);
+        queryActiveRef.current = true;
+        mgr.transition('LISTENING', 'native_wake_handoff_to_query', { force: true, sessionMode: 'query' });
+        syncStateUI();
+        startQueryAfterWakeAcknowledgement();
       }
     };
     window.addEventListener('sakhiWakeWordTriggered', handleNativeWake);
     return () => window.removeEventListener('sakhiWakeWordTriggered', handleNativeWake);
-  }, [playChime, syncStateUI]);
+  }, [playChime, startQueryAfterWakeAcknowledgement, syncStateUI]);
 
   useEffect(() => {
     const bridge = (window as any).AndroidSakhiBridge;
